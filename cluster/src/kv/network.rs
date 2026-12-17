@@ -28,6 +28,12 @@ const BACKOFF_MIN: Duration = Duration::from_millis(500);
 /// Longest retry delay for a peer gossip reports Dead/Left (openraft logs
 /// every failed attempt, so this bounds the log rate per dead voter).
 const BACKOFF_MAX: Duration = Duration::from_secs(30);
+/// Shortest time limit for an append (or heartbeat) RPC. openraft gives each
+/// one the heartbeat interval (`raft.rs`, 150 ms). A peer 40-90 ms away
+/// cannot answer a batch in that time once a timeout forces a new
+/// connection, so it never catches up. Measured 2026-12-17: a learner on a
+/// home link stayed at one revision while every append timed out.
+const APPEND_TIMEOUT_MIN: Duration = Duration::from_secs(2);
 
 /// Next replication retry delay after `previous`: [`BACKOFF_MIN`] while the
 /// peer is live in gossip, otherwise doubling up to [`BACKOFF_MAX`].
@@ -237,6 +243,7 @@ impl RaftNetworkV2<TypeConfig> for PeerClient {
 		rpc: AppendEntriesRequest<TypeConfig>,
 		option: RPCOption,
 	) -> Result<AppendEntriesResponse<TypeConfig>, RPCError<TypeConfig>> {
+		let option = RPCOption::new(option.hard_ttl().max(APPEND_TIMEOUT_MIN));
 		self.post_json("append", &rpc, &option).await
 	}
 
